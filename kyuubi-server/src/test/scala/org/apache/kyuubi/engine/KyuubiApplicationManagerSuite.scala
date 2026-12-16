@@ -20,9 +20,75 @@ package org.apache.kyuubi.engine
 import org.apache.kyuubi.{KyuubiException, KyuubiFunSuite}
 import org.apache.kyuubi.config.KyuubiConf
 import org.apache.kyuubi.engine.KubernetesApplicationOperation.LABEL_KYUUBI_UNIQUE_KEY
+import org.apache.kyuubi.engine.flink.FlinkProcessBuilder
 import org.apache.kyuubi.engine.spark.SparkProcessBuilder
 
 class KyuubiApplicationManagerSuite extends KyuubiFunSuite {
+  test("flink application access path") {
+    val allowListConf = KyuubiConf()
+      .set(KyuubiConf.SESSION_LOCAL_DIR_ALLOW_LIST, Set("/apache/kyuubi"))
+    val noAllowListConf = KyuubiConf()
+
+    // the files in the allow list, with and without the `flink.` prefix
+    Seq("flink.yarn.ship-files", "yarn.ship-files", "flink.pipeline.jars").foreach { key =>
+      KyuubiApplicationManager.checkApplicationAccessPaths(
+        "FLINK",
+        Map(key -> "/apache/kyuubi/jars/a.jar"),
+        allowListConf)
+    }
+
+    // the options, which make the client read the files of the server, must never be dropped
+    // from the checked ones, e.g. `yarn.flink-dist-jar` was missing once
+    Seq(
+      "pipeline.jars",
+      "pipeline.classpaths",
+      "pipeline.cached-files",
+      "yarn.flink-dist-jar",
+      "yarn.ship-files",
+      "yarn.ship-archives",
+      "security.kerberos.login.keytab",
+      "security.kerberos.krb5-conf.path",
+      "security.ssl.keystore").foreach { key =>
+      assert(FlinkProcessBuilder.PATH_CONFIGS.contains(key), s"key: $key")
+    }
+
+    // every checked option, with and without the `flink.` prefix, which is out of the allow list
+    // is rejected
+    FlinkProcessBuilder.PATH_CONFIGS.flatMap(key => Seq(key, s"flink.$key")).foreach { key =>
+      val e = intercept[KyuubiException] {
+        KyuubiApplicationManager.checkApplicationAccessPaths(
+          "FLINK",
+          Map(key -> "/etc/passwd"),
+          allowListConf)
+      }
+      assert(e.getMessage.contains("is not in the local dir allow list"), s"key: $key")
+      // the check is only enabled by the allow list
+      KyuubiApplicationManager.checkApplicationAccessPaths(
+        "FLINK",
+        Map(key -> "/etc/passwd"),
+        noAllowListConf)
+    }
+
+    // every path of a list is checked, which are separated by ',' or ';'
+    Seq("/apache/kyuubi/a.jar,/etc/passwd", "/apache/kyuubi/a.jar;/etc/passwd").foreach { paths =>
+      intercept[KyuubiException] {
+        KyuubiApplicationManager.checkApplicationAccessPaths(
+          "FLINK",
+          Map("flink.yarn.ship-files" -> paths),
+          allowListConf)
+      }
+    }
+
+    // remote paths and the options which do not read the files of the server are not checked
+    KyuubiApplicationManager.checkApplicationAccessPaths(
+      "FLINK",
+      Map(
+        "flink.yarn.ship-files" -> "hdfs:///other/a.jar",
+        "flink.parallelism.default" -> "2",
+        "flink.jobmanager.memory.process.size" -> "1024m"),
+      allowListConf)
+  }
+
   test("application access path") {
     val localDirLimitConf = KyuubiConf()
       .set(KyuubiConf.SESSION_LOCAL_DIR_ALLOW_LIST, Set("/apache/kyuubi"))

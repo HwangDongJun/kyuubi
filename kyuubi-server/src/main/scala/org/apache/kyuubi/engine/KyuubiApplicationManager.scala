@@ -230,13 +230,29 @@ object KyuubiApplicationManager {
     }
   }
 
+  private def checkFlinkAccessPaths(
+      appConf: Map[String, String],
+      kyuubiConf: KyuubiConf): Unit = {
+    if (kyuubiConf.get(KyuubiConf.SESSION_LOCAL_DIR_ALLOW_LIST).nonEmpty) {
+      val policedKeys = FlinkProcessBuilder.PATH_CONFIGS.toSet
+      appConf.foreach { case (key, value) =>
+        if (policedKeys.contains(FlinkProcessBuilder.convertConfigKey(key))) {
+          // Flink separates the paths of the list options by ',' or ';', e.g. `yarn.ship-files`
+          value.split("[,;]").filter(_.nonEmpty).foreach { path =>
+            checkApplicationAccessPath(path, kyuubiConf)
+          }
+        }
+      }
+    }
+  }
+
   def checkApplicationAccessPaths(
       applicationType: String,
       appConf: Map[String, String],
       kyuubiConf: KyuubiConf): Unit = {
     applicationType.toUpperCase(Locale.ROOT) match {
       case appType if appType.contains("SPARK") => checkSparkAccessPaths(appConf, kyuubiConf)
-      case appType if appType.startsWith("FLINK") => // TODO: check flink app access local paths
+      case appType if appType.startsWith("FLINK") => checkFlinkAccessPaths(appConf, kyuubiConf)
       case _ =>
     }
   }
