@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils
 import org.apache.kyuubi.{KyuubiException, KyuubiSQLException, Utils}
 import org.apache.kyuubi.config.KyuubiConf
 import org.apache.kyuubi.engine.{ApplicationInfo, ApplicationOperation, ApplicationState, KillResponse, ProcBuilder}
+import org.apache.kyuubi.engine.flink.FlinkBatchProcessBuilder
 import org.apache.kyuubi.engine.spark.SparkBatchProcessBuilder
 import org.apache.kyuubi.metrics.MetricsConstants.OPERATION_OPEN
 import org.apache.kyuubi.metrics.MetricsSystem
@@ -102,11 +103,25 @@ class BatchJobSubmission(
 
   @VisibleForTesting
   private[kyuubi] val builder: ProcBuilder = {
-    val mainClass = Option(batchType).map(_.toUpperCase(Locale.ROOT)) match {
-      case Some("SPARK") => className
-      case Some("PYSPARK") => null
+    Option(batchType).map(_.toUpperCase(Locale.ROOT)) match {
+      case Some("SPARK") => newSparkBatchProcessBuilder(className)
+      case Some("PYSPARK") => newSparkBatchProcessBuilder(null)
+      case Some("FLINK") =>
+        new FlinkBatchProcessBuilder(
+          session.user,
+          session.sessionConf,
+          batchId,
+          batchName,
+          Option(resource),
+          className,
+          batchConf,
+          batchArgs,
+          getOperationLog)
       case _ => throw new UnsupportedOperationException(s"Batch type $batchType unsupported")
     }
+  }
+
+  private def newSparkBatchProcessBuilder(mainClass: String): SparkBatchProcessBuilder = {
     new SparkBatchProcessBuilder(
       session.user,
       session.sessionConf,

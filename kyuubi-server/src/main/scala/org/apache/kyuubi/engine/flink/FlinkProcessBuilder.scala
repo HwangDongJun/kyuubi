@@ -71,7 +71,7 @@ class FlinkProcessBuilder(
     extractFlinkVersion(fileNames)
   }
 
-  private lazy val proxyUserEnable: Boolean = {
+  protected lazy val proxyUserEnable: Boolean = {
     var flinkDoAsEnabled = conf.get(ENGINE_FLINK_DOAS_ENABLED)
     if (flinkDoAsEnabled && !UserGroupInformation.isSecurityEnabled) {
       warn(s"${ENGINE_FLINK_DOAS_ENABLED.key} can only be enabled on Kerberized environment.")
@@ -108,7 +108,7 @@ class FlinkProcessBuilder(
     ApplicationManagerInfo(clusterManager())
   }
 
-  override protected val commands: Iterable[String] = {
+  override protected lazy val commands: Iterable[String] = {
     KyuubiApplicationManager.tagApplication(engineRefId, shortName, clusterManager(), conf)
     // flink.execution.target are required in Kyuubi conf currently
     executionTarget match {
@@ -295,6 +295,41 @@ object FlinkProcessBuilder {
   final val YARN_TAG_KEY = "yarn.tags"
   final val YARN_SHIP_FILES_KEY = "yarn.ship-files"
   final val YARN_APPLICATION_NAME_KEY = "yarn.application.name"
+
+  /**
+   * The Flink configurations, in the form without the `flink.` prefix, which make the Flink
+   * client read the files on the Kyuubi server host and ship them to the cluster, or the
+   * credentials which are located on the host. Kyuubi checks them with the
+   * `kyuubi.session.local.dir.allow.list`, like the `PATH_CONFIGS` of Spark.
+   *
+   * It is the list for Flink 1.20 and 2.0 ~ 2.3, the options of which are defined by
+   * `YarnConfigOptions`, `PipelineOptions` and `SecurityOptions`. Every key exists in all of
+   * these versions. The options which only locate a remote path, e.g. `yarn.staging-directory`,
+   * or which are written by the client, e.g. `yarn.properties-file.location`, are not included.
+   */
+  final val PATH_CONFIGS = Seq(
+    "pipeline.jars",
+    "pipeline.classpaths",
+    "pipeline.cached-files",
+    "yarn.flink-dist-jar",
+    "yarn.ship-files",
+    "yarn.ship-archives",
+    "yarn.provided.lib.dirs",
+    "yarn.provided.usrlib.dir",
+    "yarn.security.kerberos.localized-keytab-path",
+    "security.kerberos.login.keytab",
+    "security.kerberos.krb5-conf.path",
+    "security.ssl.keystore",
+    "security.ssl.truststore",
+    "security.ssl.internal.keystore",
+    "security.ssl.internal.truststore",
+    "security.ssl.rest.keystore",
+    "security.ssl.rest.truststore")
+
+  /** Convert the configuration key, which is given with or without the `flink.` prefix. */
+  private[kyuubi] def convertConfigKey(key: String): String = {
+    if (key.startsWith(s"$FLINK_CONF_PREFIX.")) key.substring(FLINK_CONF_PREFIX.length + 1) else key
+  }
 
   final val FLINK_HADOOP_CLASSPATH_KEY = "FLINK_HADOOP_CLASSPATH"
   final val FLINK_PROXY_USER_KEY = "HADOOP_PROXY_USER"

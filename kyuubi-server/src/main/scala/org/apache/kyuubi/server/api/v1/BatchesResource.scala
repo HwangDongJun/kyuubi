@@ -242,8 +242,10 @@ private[v1] class BatchesResource extends ApiRequestContext with Logging {
       supportedBatchType(request.getBatchType),
       s"${request.getBatchType} is not in the supported list: $SUPPORTED_BATCH_TYPES}")
     require(request.getResource != null, "resource is a required parameter")
-    if (request.getBatchType.equalsIgnoreCase("SPARK")) {
-      require(request.getClassName != null, "classname is a required parameter for SPARK")
+    if (Seq("SPARK", "FLINK").exists(request.getBatchType.equalsIgnoreCase)) {
+      require(
+        request.getClassName != null,
+        s"classname is a required parameter for ${request.getBatchType.toUpperCase(Locale.ROOT)}")
     }
     request.setBatchType(request.getBatchType.toUpperCase(Locale.ROOT))
 
@@ -720,7 +722,7 @@ private[v1] class BatchesResource extends ApiRequestContext with Logging {
 }
 
 object BatchesResource {
-  private lazy val SUPPORTED_BATCH_TYPES = Set("SPARK", "PYSPARK")
+  private lazy val SUPPORTED_BATCH_TYPES = Set("SPARK", "PYSPARK", "FLINK")
   private lazy val VALID_BATCH_STATES = Set(
     OperationState.PENDING,
     OperationState.RUNNING,

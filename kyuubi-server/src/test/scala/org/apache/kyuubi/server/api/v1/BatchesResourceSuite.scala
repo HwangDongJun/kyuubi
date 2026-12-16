@@ -600,7 +600,14 @@ abstract class BatchesResourceSuiteBase extends KyuubiFunSuite
           null,
           sparkBatchTestMainClass,
           "test-name"),
-        "resource is a required parameter")).foreach { case (req, msg) =>
+        "resource is a required parameter"),
+      (
+        newBatchRequest(
+          "FLINK",
+          "hdfs:///path/to/batch.jar",
+          null,
+          "test-name"),
+        "classname is a required parameter for FLINK")).foreach { case (req, msg) =>
       val response = webTarget.path("api/v1/batches")
         .request(MediaType.APPLICATION_JSON_TYPE)
         .header(AUTHORIZATION_HEADER, basicAuthorizationHeader("anonymous"))
