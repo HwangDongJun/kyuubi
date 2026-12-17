@@ -59,16 +59,9 @@ class FlinkBatchProcessBuilder(
         s"Flink batch job submission requires flink.execution.target=yarn-application, " +
           s"but got ${executionTarget.getOrElse("<unset>")}")
     }
-    // The proxy user setup of the Flink SQL engine relies on the Kyuubi delegation token provider
-    // which is not available for a user jar, so fail instead of submitting as the server user.
-    if (proxyUserEnable) {
-      throw new KyuubiException(
-        s"Flink batch job submission does not support user impersonation, " +
-          s"please disable ${KyuubiConf.ENGINE_FLINK_DOAS_ENABLED.key}")
-    }
   }
 
-  override protected lazy val commands: Iterable[String] = {
+  override protected[kyuubi] lazy val commands: Iterable[String] = {
     val batchKyuubiConf = new KyuubiConf(false)
     batchConf.foreach { case (k, v) => batchKyuubiConf.set(k, v) }
     // tag the batch application to be tracked by the YARN application operation
@@ -88,7 +81,13 @@ class FlinkBatchProcessBuilder(
     batchKyuubiConf.getOption(YARN_TAG_KEY).foreach { tags =>
       buffer += s"-D$YARN_TAG_KEY=$tags"
     }
-    flinkConf.filterNot { case (k, _) =>
+    // The session user is impersonated by the Hadoop proxy user, which is set to the environment
+    // variable `HADOOP_PROXY_USER` by `env`. Flink supports it only if its own delegation token
+    // management is disabled, see FLINK-31109. The Hadoop client of the `flink` process obtains the
+    // delegation tokens of the session user by itself, on behalf of the Kyuubi server user.
+    val impersonationConf =
+      if (proxyUserEnable) Map(FLINK_DELEGATION_TOKENS_ENABLED_KEY -> "false") else Map.empty
+    (flinkConf ++ impersonationConf).filterNot { case (k, _) =>
       Seq(YARN_TAG_KEY, YARN_APPLICATION_NAME_KEY).contains(k)
     }.foreach { case (k, v) =>
       buffer += s"-D$k=$v"
