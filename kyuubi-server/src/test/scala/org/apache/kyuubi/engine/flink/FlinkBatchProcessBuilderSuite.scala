@@ -137,11 +137,15 @@ class FlinkBatchProcessBuilderSuite extends KyuubiFunSuite {
     newBuilder().validateConf()
   }
 
-  test("reject the batch when the user impersonation of Flink is in effect") {
-    val impersonation = newConf().set(KyuubiConf.ENGINE_FLINK_DOAS_ENABLED, true)
-    val builder = new FlinkBatchProcessBuilder(
-      "kyuubi",
-      impersonation,
+  // the user impersonation takes effect only on a Kerberized environment, which is not available
+  // in a unit test, so the check of it is overridden
+  private def newImpersonatingBuilder(
+      impersonation: Boolean,
+      proxyUser: String = "alice"): FlinkBatchProcessBuilder = {
+    val conf = newConf().set(KyuubiConf.ENGINE_FLINK_DOAS_ENABLED, impersonation)
+    new FlinkBatchProcessBuilder(
+      proxyUser,
+      conf,
       batchId,
       "flink-batch",
       Some(mainResource),
@@ -149,15 +153,30 @@ class FlinkBatchProcessBuilderSuite extends KyuubiFunSuite {
       Map.empty,
       Seq.empty,
       None) {
-      override def env: Map[String, String] = ListMap("FLINK_HOME" -> tempFlinkHome.getPath)
-      // the impersonation takes effect only on a Kerberized environment
-      override protected lazy val proxyUserEnable: Boolean = true
+      override def env: Map[String, String] = {
+        // keep the environment variables which are computed by the Flink process builder
+        super.env ++ Map("FLINK_HOME" -> tempFlinkHome.getPath)
+      }
+      override protected lazy val proxyUserEnable: Boolean = impersonation
     }
-    val e = intercept[KyuubiException](builder.validateConf())
-    assert(e.getMessage.contains(KyuubiConf.ENGINE_FLINK_DOAS_ENABLED.key))
+  }
 
-    // ignored without Kerberos, as the Flink SQL engine does, so the batch is accepted
-    newBuilder(impersonation).validateConf()
+  test("the batch is submitted as the session user by the Hadoop proxy user") {
+    val builder = newImpersonatingBuilder(impersonation = true, proxyUser = "alice")
+    // the Hadoop client of the flink process impersonates the session user
+    assert(builder.env.get(FlinkProcessBuilder.FLINK_PROXY_USER_KEY).contains("alice"))
+    // the proxy user is supported by Flink only without its own delegation token management
+    // the value of the option is redacted in the string form of the builder
+    assert(builder.commands.toSeq.contains("-Dsecurity.delegation.tokens.enabled=false"))
+    // the impersonation does not reject the batch
+    builder.validateConf()
+  }
+
+  test("the batch is submitted as the server user without the user impersonation") {
+    val builder = newImpersonatingBuilder(impersonation = false)
+    assert(!builder.env.contains(FlinkProcessBuilder.FLINK_PROXY_USER_KEY))
+    assert(!builder.commands.exists(_.startsWith("-Dsecurity.delegation.tokens.enabled")))
+    builder.validateConf()
   }
 
   test("the supported batch types of the application manager tag Flink applications") {

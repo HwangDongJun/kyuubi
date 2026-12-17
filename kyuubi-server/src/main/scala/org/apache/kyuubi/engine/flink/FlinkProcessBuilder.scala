@@ -108,7 +108,7 @@ class FlinkProcessBuilder(
     ApplicationManagerInfo(clusterManager())
   }
 
-  override protected lazy val commands: Iterable[String] = {
+  override protected[kyuubi] lazy val commands: Iterable[String] = {
     KyuubiApplicationManager.tagApplication(engineRefId, shortName, clusterManager(), conf)
     // flink.execution.target are required in Kyuubi conf currently
     executionTarget match {
@@ -333,6 +333,7 @@ object FlinkProcessBuilder {
 
   final val FLINK_HADOOP_CLASSPATH_KEY = "FLINK_HADOOP_CLASSPATH"
   final val FLINK_PROXY_USER_KEY = "HADOOP_PROXY_USER"
+  final val FLINK_DELEGATION_TOKENS_ENABLED_KEY = "security.delegation.tokens.enabled"
   final val FLINK_SECURITY_KEYTAB_KEY = "security.kerberos.login.keytab"
   final val FLINK_SECURITY_PRINCIPAL_KEY = "security.kerberos.login.principal"
 
